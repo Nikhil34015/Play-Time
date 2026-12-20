@@ -1,0 +1,6 @@
+{
+  "name": "Play Time",
+  "description": "Play Time (App Code: PT-MRXQKP-24253ACB) — a personal reward app with 20 daily spins, 20 daily scratch cards, and UPI, Google Play, and Amazon gift rewards from ₹10 (1,200 coins) up to ₹250 max payout.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,509 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true &&
+         request.auth.token.email == 'rajkumari44386@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidWalletProfile(data, targetUserId) {
+      return data.userId is string && data.userId == targetUserId && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.pointsBalance is int && data.pointsBalance >= 0 && data.pointsBalance <= 10000000 &&
+             data.lifetimeEarned is int && data.lifetimeEarned >= 0 && data.lifetimeEarned <= 100000000 &&
+             data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 36500 &&
+             data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 36500 &&
+             data.bestStreak >= data.currentStreak &&
+             (!('lastCheckInDate' in data) || (data.lastCheckInDate is string && data.lastCheckInDate.size() <= 20)) &&
+             (!('lastSpinDate' in data) || (data.lastSpinDate is string && data.lastSpinDate.size() <= 20)) &&
+             (!('spinDate' in data) || (data.spinDate is string && data.spinDate.size() <= 20)) &&
+             (!('spinsUsedToday' in data) || (data.spinsUsedToday is int && data.spinsUsedToday >= 0 && data.spinsUsedToday <= 20)) &&
+             (!('scratchDate' in data) || (data.scratchDate is string && data.scratchDate.size() <= 20)) &&
+             (!('scratchUsedToday' in data) || (data.scratchUsedToday is int && data.scratchUsedToday >= 0 && data.scratchUsedToday <= 20)) &&
+             (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 120)) &&
+             (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 24)) &&
+             (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() >= 1 && data.referredBy.size() <= 128)) &&
+             (!('referralRewarded' in data) || data.referralRewarded is bool) &&
+             (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 1000000)) &&
+             (!('referralBonusEarned' in data) || (data.referralBonusEarned is int && data.referralBonusEarned >= 0 && data.referralBonusEarned <= 100000000)) &&
+             (!('suspended' in data) || data.suspended is bool) &&
+             (!('banned' in data) || data.banned is bool) &&
+             (!('greenGems' in data) || (data.greenGems is int && data.greenGems >= 0 && data.greenGems <= 10000)) &&
+             (!('mathsGamesCompleted' in data) || (data.mathsGamesCompleted is int && data.mathsGamesCompleted >= 0 && data.mathsGamesCompleted <= 3)) &&
+             (!('superOffersOpened' in data) || (data.superOffersOpened is int && data.superOffersOpened >= 0 && data.superOffersOpened <= 50));
+    }
+
+    function isValidRewardQuest(data) {
+      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.category in ['DAILY', 'WELLNESS', 'FOCUS', 'MILESTONE'] &&
+             data.pointsReward is int && data.pointsReward >= 1 && data.pointsReward <= 10000 &&
+             data.completedCount is int && data.completedCount >= 0 && data.completedCount <= 1000000 &&
+             (!('lastCompletedDate' in data) || (data.lastCompletedDate is string && data.lastCompletedDate.size() <= 20)) &&
+             data.repeatableDaily is bool &&
+             data.archived is bool;
+    }
+
+    function isValidRewardPerk(data) {
+      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.description is string && data.description.size() <= 200 &&
+             data.category in ['TREAT', 'EXPERIENCE', 'LEISURE', 'CUSTOM'] &&
+             data.pointsCost is int && data.pointsCost >= 1 && data.pointsCost <= 1000000 &&
+             data.redeemedCount is int && data.redeemedCount >= 0 && data.redeemedCount <= 1000000 &&
+             data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 30 &&
+             data.featured is bool;
+    }
+
+    function isValidPointTransaction(data, targetUserId) {
+      return data.userId is string && data.userId == targetUserId && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.entryType in ['EARN', 'REDEEM', 'CHECKIN', 'SPIN', 'SCRATCH', 'SUPER_OFFER', 'ADMIN_ADJUST'] &&
+             data.pointsDelta is int && data.pointsDelta != 0 &&
+             data.pointsDelta >= -1000000 && data.pointsDelta <= 1000000 &&
+             ((data.entryType == 'REDEEM' && data.pointsDelta < 0) ||
+              (data.entryType == 'ADMIN_ADJUST') ||
+              (data.entryType != 'REDEEM' && data.entryType != 'ADMIN_ADJUST' && data.pointsDelta > 0)) &&
+             (!('referenceId' in data) || (data.referenceId is string && data.referenceId.size() <= 128));
+    }
+
+    function isValidAppSettings(data) {
+      return data.dailyCheckInBase is int && data.dailyCheckInBase >= 5 && data.dailyCheckInBase <= 500 &&
+             data.dailyScratchLimit is int && data.dailyScratchLimit >= 1 && data.dailyScratchLimit <= 20 &&
+             (!('dailySpinLimit' in data) || (data.dailySpinLimit is int && data.dailySpinLimit >= 1 && data.dailySpinLimit <= 20)) &&
+             (!('maxPayoutRupees' in data) || (data.maxPayoutRupees is int && data.maxPayoutRupees >= 10 && data.maxPayoutRupees <= 250)) &&
+             data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128;
+    }
+
+    function isValidPayoutRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userDisplayName is string && data.userDisplayName.size() >= 1 && data.userDisplayName.size() <= 60 &&
+             data.rewardId is string && data.rewardId.size() >= 1 && data.rewardId.size() <= 128 &&
+             data.rewardTitle is string && data.rewardTitle.size() >= 1 && data.rewardTitle.size() <= 80 &&
+             data.rewardMethod in ['UPI', 'PLAY_CARD', 'AMAZON', 'OTHER'] &&
+             data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 30 &&
+             data.pointsSpent is int && data.pointsSpent >= 1 && data.pointsSpent <= 1000000 &&
+             data.rupeesValue is int && data.rupeesValue >= 0 && data.rupeesValue <= 250 &&
+             data.status in ['PENDING', 'COMPLETED', 'CANCELLED'] &&
+             (!('payoutDestination' in data) || (data.payoutDestination is string && data.payoutDestination.size() <= 120)) &&
+             (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 120)) &&
+             (!('referralBonusAwarded' in data) || data.referralBonusAwarded is bool) &&
+             (!('referrerId' in data) || (data.referrerId is string && data.referrerId.size() <= 128)) &&
+             (!('redeemCode' in data) || (data.redeemCode is string && data.redeemCode.size() <= 120)) &&
+             (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 160)) &&
+             (!('refunded' in data) || data.refunded is bool);
+    }
+
+    function isValidSuperOfferClaim(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userDisplayName is string && data.userDisplayName.size() >= 1 && data.userDisplayName.size() <= 60 &&
+             (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 120)) &&
+             data.gemsSpent is int && data.gemsSpent == 25 &&
+             data.rewardCoins is int && data.rewardCoins == 300 &&
+             data.adWatched is bool && data.adWatched == true &&
+             data.installConfirmed is bool && data.installConfirmed == true &&
+             data.timerElapsedSeconds is int && data.timerElapsedSeconds >= 0 && data.timerElapsedSeconds <= 86400 &&
+             data.awayAppSeconds is int && data.awayAppSeconds >= 0 && data.awayAppSeconds <= 86400 &&
+             data.sessionOpenSeconds is int && data.sessionOpenSeconds >= 0 && data.sessionOpenSeconds <= 86400 &&
+             data.status in ['PENDING', 'APPROVED', 'REFUSED'] &&
+             data.refunded is bool &&
+             (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 160));
+    }
+
+    // --- USER WALLET PROFILE ---
+    match /users/{userId} {
+      allow list: if isAdmin() || (isSignedIn() && isOwner(userId));
+      allow get: if isAdmin() || (isSignedIn() && isOwner(userId) && isValidId(userId));
+
+      allow create: if isSignedIn() &&
+                       isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'pointsBalance', 'lifetimeEarned',
+                         'currentStreak', 'bestStreak', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'pointsBalance', 'lifetimeEarned',
+                         'currentStreak', 'bestStreak', 'lastCheckInDate', 'lastSpinDate',
+                         'spinDate', 'spinsUsedToday', 'scratchDate', 'scratchUsedToday',
+                         'userEmail', 'referralCode', 'referredBy', 'referralRewarded',
+                         'referralCount', 'referralBonusEarned', 'suspended', 'banned',
+                         'greenGems', 'mathsGamesCompleted', 'superOffersOpened',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().get('suspended', false) == false &&
+                       incoming().get('banned', false) == false &&
+                       incoming().get('referralRewarded', false) == false &&
+                       incoming().get('referralCount', 0) == 0 &&
+                       incoming().get('referralBonusEarned', 0) == 0 &&
+                       incoming().get('greenGems', 0) == 0 &&
+                       incoming().get('mathsGamesCompleted', 0) == 0 &&
+                       incoming().get('superOffersOpened', 0) == 0 &&
+                       (!('referredBy' in incoming()) || incoming().referredBy != userId) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidWalletProfile(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidWalletProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'pointsBalance', 'lifetimeEarned', 'spinsUsedToday',
+                             'scratchUsedToday', 'suspended', 'banned',
+                             'greenGems', 'superOffersOpened', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           isOwner(userId) &&
+                           existing().get('suspended', false) == false &&
+                           incoming().get('suspended', false) == false &&
+                           existing().get('banned', false) == false &&
+                           incoming().get('banned', false) == false &&
+                           incoming().get('referralCount', 0) == existing().get('referralCount', 0) &&
+                           incoming().get('referralBonusEarned', 0) == existing().get('referralBonusEarned', 0) &&
+                           (
+                             !existing().get('referralRewarded', false) ||
+                             incoming().get('referralRewarded', false) == true
+                           ) &&
+                           (
+                             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']) ||
+                             incoming().diff(existing()).affectedKeys().hasOnly(['userEmail', 'referralCode', 'updatedAt']) ||
+                             (
+                               !('referredBy' in existing()) &&
+                               incoming().referredBy != userId &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['referredBy', 'referralRewarded', 'updatedAt'])
+                             ) ||
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'pointsBalance', 'lifetimeEarned', 'currentStreak',
+                               'bestStreak', 'lastCheckInDate', 'lastSpinDate',
+                               'spinDate', 'spinsUsedToday', 'scratchDate', 'scratchUsedToday',
+                               'greenGems', 'mathsGamesCompleted',
+                               'referralRewarded', 'updatedAt'
+                             ]) &&
+                             (
+                               incoming().get('greenGems', 0) == existing().get('greenGems', 0) ||
+                               (
+                                 incoming().get('greenGems', 0) == existing().get('greenGems', 0) + 1 &&
+                                 existing().get('mathsGamesCompleted', 0) >= 3 &&
+                                 incoming().get('mathsGamesCompleted', 0) == 0
+                               ) ||
+                               (
+                                 existing().get('greenGems', 0) >= 25 &&
+                                 existing().get('superOffersOpened', 0) < 50 &&
+                                 incoming().get('greenGems', 0) == existing().get('greenGems', 0) - 25 &&
+                                 incoming().pointsBalance == existing().pointsBalance &&
+                                 incoming().lifetimeEarned == existing().lifetimeEarned
+                               )
+                             )
+                           )
+                         ) ||
+                         (
+                           request.auth.uid != userId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'pointsBalance', 'lifetimeEarned', 'referralCount', 'referralBonusEarned', 'updatedAt'
+                           ]) &&
+                           incoming().pointsBalance == existing().pointsBalance + 300 &&
+                           incoming().lifetimeEarned == existing().lifetimeEarned + 300 &&
+                           incoming().referralCount == existing().get('referralCount', 0) + 1 &&
+                           incoming().referralBonusEarned == existing().get('referralBonusEarned', 0) + 300 &&
+                           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.referredBy == userId &&
+                           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('referralRewarded', false) == false &&
+                           getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.referralRewarded == true
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+
+      // --- QUESTS SUBCOLLECTION ---
+      match /quests/{questId} {
+        allow list: if isSignedIn() && isOwner(userId);
+        allow get: if isSignedIn() && isOwner(userId) && isValidId(questId);
+
+        allow create: if isSignedIn() &&
+                         isOwner(userId) &&
+                         isValidId(questId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'category', 'pointsReward',
+                           'completedCount', 'repeatableDaily', 'archived', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'category', 'pointsReward', 'completedCount',
+                           'lastCompletedDate', 'repeatableDaily', 'archived', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidRewardQuest(incoming());
+
+        allow update: if isSignedIn() &&
+                         isOwner(userId) &&
+                         isValidId(questId) &&
+                         isValidRewardQuest(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'category', 'pointsReward', 'repeatableDaily', 'archived', 'updatedAt'
+                           ]) ||
+                           (
+                             incoming().completedCount >= existing().completedCount &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'completedCount', 'lastCompletedDate', 'updatedAt'
+                             ])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isOwner(userId) && isValidId(questId);
+      }
+
+      // --- REWARDS SUBCOLLECTION ---
+      match /rewards/{rewardId} {
+        allow list: if isSignedIn() && isOwner(userId);
+        allow get: if isSignedIn() && isOwner(userId) && isValidId(rewardId);
+
+        allow create: if isSignedIn() &&
+                         isOwner(userId) &&
+                         isValidId(rewardId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'description', 'category', 'pointsCost',
+                           'redeemedCount', 'iconKey', 'featured', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'description', 'category', 'pointsCost',
+                           'redeemedCount', 'iconKey', 'featured', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidRewardPerk(incoming());
+
+        allow update: if isSignedIn() &&
+                         isOwner(userId) &&
+                         isValidId(rewardId) &&
+                         isValidRewardPerk(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'description', 'category', 'pointsCost', 'iconKey', 'featured', 'updatedAt'
+                           ]) ||
+                           (
+                             incoming().redeemedCount >= existing().redeemedCount &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'redeemedCount', 'updatedAt'
+                             ])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isOwner(userId) && isValidId(rewardId);
+      }
+
+      // --- TRANSACTIONS LEDGER SUBCOLLECTION (APPEND-ONLY) ---
+      match /transactions/{transactionId} {
+        allow list: if isAdmin() || (isSignedIn() && isOwner(userId));
+        allow get: if isAdmin() || (isSignedIn() && isOwner(userId) && isValidId(transactionId));
+
+        allow create: if isValidId(transactionId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'entryType', 'pointsDelta', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'entryType', 'pointsDelta', 'referenceId', 'createdAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidPointTransaction(incoming(), userId) &&
+                         (
+                           (isSignedIn() && isOwner(userId) && !(incoming().entryType in ['ADMIN_ADJUST', 'SUPER_OFFER'])) ||
+                           (isAdmin() && incoming().entryType in ['ADMIN_ADJUST', 'SUPER_OFFER'])
+                         );
+
+        allow update, delete: if false;
+      }
+    }
+
+    // --- GLOBAL ADMIN APP SETTINGS ---
+    match /config/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow list: if false;
+
+      allow create: if isAdmin() &&
+                       isValidId(docId) &&
+                       incoming().keys().hasAll([
+                         'dailyCheckInBase', 'dailyScratchLimit', 'updatedBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'dailyCheckInBase', 'dailyScratchLimit', 'dailySpinLimit', 'maxPayoutRupees', 'updatedBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidAppSettings(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(docId) &&
+                       isValidAppSettings(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'dailyCheckInBase', 'dailyScratchLimit', 'dailySpinLimit', 'maxPayoutRupees', 'updatedBy', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+
+    // --- ADMIN PAYOUT HISTORY ---
+    match /payouts/{payoutId} {
+      allow get: if isValidId(payoutId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(payoutId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'userDisplayName', 'rewardId', 'rewardTitle',
+                         'rewardMethod', 'iconKey', 'pointsSpent', 'rupeesValue',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userDisplayName', 'rewardId', 'rewardTitle',
+                         'rewardMethod', 'iconKey', 'pointsSpent', 'rupeesValue',
+                         'status', 'payoutDestination', 'userEmail',
+                         'referralBonusAwarded', 'referrerId', 'refunded',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().get('refunded', false) == false &&
+                       exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('suspended', false) == false &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('banned', false) == false &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidPayoutRecord(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(payoutId) &&
+                       isValidPayoutRecord(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().pointsSpent == existing().pointsSpent &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'redeemCode', 'adminNote', 'refunded', 'updatedAt'
+                       ]);
+
+      allow delete: if isValidId(payoutId) && (
+                        isAdmin() ||
+                        (isSignedIn() && existing().userId == request.auth.uid && existing().status in ['COMPLETED', 'CANCELLED'])
+                      );
+    }
+
+    // --- INVITE / REFERRAL CODE LOOKUP ---
+    match /referral_codes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(code) &&
+                       incoming().keys().hasAll(['code', 'userId', 'displayName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['code', 'userId', 'displayName', 'createdAt']) &&
+                       incoming().code == code &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().displayName is string &&
+                       incoming().displayName.size() >= 1 &&
+                       incoming().displayName.size() <= 60 &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time;
+
+      allow update, delete: if false;
+    }
+
+    // --- SUPER OFFER CLAIMS (ADMIN APPROVAL QUEUE) ---
+    match /super_offer_claims/{claimId} {
+      allow get: if isValidId(claimId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(claimId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'userDisplayName', 'gemsSpent', 'rewardCoins',
+                         'adWatched', 'installConfirmed', 'timerElapsedSeconds',
+                         'awayAppSeconds', 'sessionOpenSeconds', 'status', 'refunded',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userDisplayName', 'userEmail', 'gemsSpent', 'rewardCoins',
+                         'adWatched', 'installConfirmed', 'timerElapsedSeconds',
+                         'awayAppSeconds', 'sessionOpenSeconds', 'status', 'refunded',
+                         'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().refunded == false &&
+                       incoming().get('adminNote', '') == '' &&
+                       exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('suspended', false) == false &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('banned', false) == false &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('greenGems', 0) >= 25 &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('superOffersOpened', 0) < 50 &&
+                       getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('greenGems', 0) ==
+                         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('greenGems', 0) - 25 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidSuperOfferClaim(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(claimId) &&
+                       isValidSuperOfferClaim(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().gemsSpent == existing().gemsSpent &&
+                       incoming().rewardCoins == existing().rewardCoins &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'refunded', 'adminNote', 'updatedAt'
+                       ]);
+
+      allow delete: if isValidId(claimId) && (
+                        isAdmin() ||
+                        (isSignedIn() && existing().userId == request.auth.uid && existing().status in ['APPROVED', 'REFUSED'])
+                      );
+    }
+  }
+}

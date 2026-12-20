@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Stylized dark slate 'A' gift crest -->
+    <path
+        android:fillColor="#1F2937"
+        android:pathData="M12,3.8L7.4,14.2H10.1L11.0,11.9H13.0L13.9,14.2H16.6L12,3.8ZM11.6,9.8L12.0,8.6L12.4,9.8H11.6Z" />
+    <!-- Signature warm orange smile arc -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF9900"
+        android:strokeWidth="2.3"
+        android:strokeLineCap="round"
+        android:pathData="M4.5,16.5C8.5,19.8 15.0,19.8 19.2,16.3" />
+    <!-- Arrowhead tip on smile arc -->
+    <path
+        android:fillColor="#FF9900"
+        android:pathData="M16.8,15.1L20.5,15.4L19.4,19.0Z" />
+</vector>

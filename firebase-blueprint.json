@@ -1,0 +1,467 @@
+{
+  "entities": {
+    "WalletProfile": {
+      "title": "WalletProfile",
+      "description": "User reward wallet profile storing points balance, lifetime earnings, and daily check-in streak.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this wallet."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the wallet header."
+        },
+        "pointsBalance": {
+          "type": "integer",
+          "description": "Current spendable reward points balance."
+        },
+        "lifetimeEarned": {
+          "type": "integer",
+          "description": "Total cumulative points earned across all activities."
+        },
+        "currentStreak": {
+          "type": "integer",
+          "description": "Consecutive days checked in."
+        },
+        "bestStreak": {
+          "type": "integer",
+          "description": "Highest consecutive check-in streak achieved."
+        },
+        "lastCheckInDate": {
+          "type": "string",
+          "description": "Optional ISO local date (yyyy-MM-dd) of last daily check-in."
+        },
+        "lastSpinDate": {
+          "type": "string",
+          "description": "Optional ISO local date (yyyy-MM-dd) of last daily spin."
+        },
+        "spinDate": {
+          "type": "string",
+          "description": "Optional ISO local date (yyyy-MM-dd) of daily spin usage."
+        },
+        "spinsUsedToday": {
+          "type": "integer",
+          "description": "Number of daily spins used on spinDate (0-20)."
+        },
+        "scratchDate": {
+          "type": "string",
+          "description": "Optional ISO local date (yyyy-MM-dd) of scratch card usage."
+        },
+        "scratchUsedToday": {
+          "type": "integer",
+          "description": "Number of scratch cards used on scratchDate (0-20)."
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "User Google account email for admin management and gift card defaults."
+        },
+        "referralCode": {
+          "type": "string",
+          "description": "Unique invite code for this user."
+        },
+        "referredBy": {
+          "type": "string",
+          "description": "UID of the user who invited this account."
+        },
+        "referralRewarded": {
+          "type": "boolean",
+          "description": "Whether this user's first withdrawal already awarded 300 coins to referrer."
+        },
+        "referralCount": {
+          "type": "integer",
+          "description": "Number of invited friends who completed their first withdrawal."
+        },
+        "referralBonusEarned": {
+          "type": "integer",
+          "description": "Total referral bonus coins earned."
+        },
+        "suspended": {
+          "type": "boolean",
+          "description": "Admin-controlled account suspension status."
+        },
+        "banned": {
+          "type": "boolean",
+          "description": "Admin-controlled permanent account ban flag."
+        },
+        "greenGems": {
+          "type": "integer",
+          "description": "Collected Green Gems used to unlock the Super Offer Box (25 per box)."
+        },
+        "mathsGamesCompleted": {
+          "type": "integer",
+          "description": "Completed Maths games toward the next Green Gem (0-3)."
+        },
+        "superOffersOpened": {
+          "type": "integer",
+          "description": "Total number of Super Offer Boxes opened (max 50)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when wallet was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last wallet update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "pointsBalance",
+        "lifetimeEarned",
+        "currentStreak",
+        "bestStreak",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RewardQuest": {
+      "title": "RewardQuest",
+      "description": "An earnable task, daily habit, or challenge that awards points upon completion.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Quest title shown to the user."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["DAILY", "WELLNESS", "FOCUS", "MILESTONE"],
+          "description": "Quest category."
+        },
+        "pointsReward": {
+          "type": "integer",
+          "description": "Points awarded per completion."
+        },
+        "completedCount": {
+          "type": "integer",
+          "description": "Number of times this quest has been completed."
+        },
+        "lastCompletedDate": {
+          "type": "string",
+          "description": "Optional ISO local date (yyyy-MM-dd) when last completed."
+        },
+        "repeatableDaily": {
+          "type": "boolean",
+          "description": "Whether quest can be completed once per day or multiple times."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether the quest is archived."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when quest was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last quest update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "category",
+        "pointsReward",
+        "completedCount",
+        "repeatableDaily",
+        "archived",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RewardPerk": {
+      "title": "RewardPerk",
+      "description": "A redeemable reward perk in the user's catalog.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Reward perk title."
+        },
+        "description": {
+          "type": "string",
+          "description": "Short description of the reward."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["TREAT", "EXPERIENCE", "LEISURE", "CUSTOM"],
+          "description": "Reward category."
+        },
+        "pointsCost": {
+          "type": "integer",
+          "description": "Points required to redeem this reward."
+        },
+        "redeemedCount": {
+          "type": "integer",
+          "description": "Total times this reward has been redeemed."
+        },
+        "iconKey": {
+          "type": "string",
+          "description": "Icon identifier key for UI rendering."
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Whether this reward is highlighted as a goal."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when reward was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last reward update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "description",
+        "category",
+        "pointsCost",
+        "redeemedCount",
+        "iconKey",
+        "featured",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PointTransaction": {
+      "title": "PointTransaction",
+      "description": "Immutable ledger entry recording earned or redeemed points.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Human-readable summary of the activity."
+        },
+        "entryType": {
+          "type": "string",
+          "enum": ["EARN", "REDEEM", "CHECKIN", "SPIN", "SCRATCH", "SUPER_OFFER", "ADMIN_ADJUST"],
+          "description": "Transaction type including super offers and admin adjustments."
+        },
+        "pointsDelta": {
+          "type": "integer",
+          "description": "Signed point delta (positive for earn/check-in, negative for redeem)."
+        },
+        "referenceId": {
+          "type": "string",
+          "description": "Optional related quest or reward ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the transaction (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "entryType",
+        "pointsDelta",
+        "createdAt"
+      ]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Admin-managed global reward configuration for Play Time.",
+      "type": "object",
+      "properties": {
+        "dailyCheckInBase": {
+          "type": "integer",
+          "description": "Base points awarded on day 1 of daily check-in."
+        },
+        "dailyScratchLimit": {
+          "type": "integer",
+          "description": "Maximum scratch cards allowed per day (1-20)."
+        },
+        "dailySpinLimit": {
+          "type": "integer",
+          "description": "Maximum daily spins allowed per day (1-20)."
+        },
+        "maxPayoutRupees": {
+          "type": "integer",
+          "description": "Maximum gift payout cap in INR (10-250)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Admin UID who updated the settings."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were last updated."
+        }
+      },
+      "required": [
+        "dailyCheckInBase",
+        "dailyScratchLimit",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PayoutRecord": {
+      "title": "PayoutRecord",
+      "description": "Redemption payout history entry visible in the Admin Panel.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase UID." },
+        "userDisplayName": { "type": "string", "description": "Display name of user." },
+        "rewardId": { "type": "string", "description": "Redeemed reward ID." },
+        "rewardTitle": { "type": "string", "description": "Title of redeemed reward." },
+        "rewardMethod": {
+          "type": "string",
+          "enum": ["UPI", "PLAY_CARD", "AMAZON", "OTHER"],
+          "description": "Payout channel."
+        },
+        "iconKey": { "type": "string", "description": "Icon identifier key." },
+        "pointsSpent": { "type": "integer", "description": "Coins spent." },
+        "rupeesValue": { "type": "integer", "description": "INR value up to 250." },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "COMPLETED", "CANCELLED"],
+          "description": "Admin fulfillment status."
+        },
+        "payoutDestination": {
+          "type": "string",
+          "description": "User-entered UPI ID or Email for reward fulfillment."
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "User account email."
+        },
+        "referralBonusAwarded": {
+          "type": "boolean",
+          "description": "True if this first withdrawal credited 300 coins to referrer."
+        },
+        "referrerId": {
+          "type": "string",
+          "description": "Referrer UID if referral bonus was credited."
+        },
+        "redeemCode": {
+          "type": "string",
+          "description": "Gift card redeem code or UPI transaction reference entered by Admin on approval."
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional note or refusal reason added by Admin."
+        },
+        "refunded": {
+          "type": "boolean",
+          "description": "True if pointsSpent were refunded to the user after refusal."
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "userDisplayName", "rewardId", "rewardTitle",
+        "rewardMethod", "iconKey", "pointsSpent", "rupeesValue",
+        "status", "createdAt", "updatedAt"
+      ]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Lookup index mapping short invite codes to referrer user IDs.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "userId", "displayName", "createdAt"]
+    },
+    "SuperOfferClaim": {
+      "title": "SuperOfferClaim",
+      "description": "User-submitted Super Offer Box completion waiting for admin approval, including honest app-open duration metrics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase UID." },
+        "userDisplayName": { "type": "string", "description": "Display name of the submitting user." },
+        "userEmail": { "type": "string", "description": "Optional user Google email." },
+        "gemsSpent": { "type": "integer", "description": "Green Gems reserved on submission (25)." },
+        "rewardCoins": { "type": "integer", "description": "Coins credited upon admin approval (300)." },
+        "adWatched": { "type": "boolean", "description": "True when Step 1 rewarded ad was completed." },
+        "installConfirmed": { "type": "boolean", "description": "True when user confirmed Step 2 manually." },
+        "timerElapsedSeconds": { "type": "integer", "description": "Elapsed seconds measured from Step 3 start to submission." },
+        "awayAppSeconds": { "type": "integer", "description": "Seconds user left Play Time during Step 3 (e.g. to open the featured app)." },
+        "sessionOpenSeconds": { "type": "integer", "description": "Seconds Play Time app was open in the user session when submitted." },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "REFUSED"],
+          "description": "Admin review status."
+        },
+        "refunded": { "type": "boolean", "description": "True if 25 Green Gems were refunded after refusal." },
+        "adminNote": { "type": "string", "description": "Optional note or refusal reason added by admin." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "userDisplayName", "gemsSpent", "rewardCoins",
+        "adWatched", "installConfirmed", "timerElapsedSeconds",
+        "awayAppSeconds", "sessionOpenSeconds", "status", "refunded",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/WalletProfile" },
+      "description": "User reward wallet balance, lifetime stats, and streak."
+    },
+    "/users/{userId}/quests/{questId}": {
+      "schema": { "$ref": "#/entities/RewardQuest" },
+      "description": "User quests and daily habits that award points."
+    },
+    "/users/{userId}/rewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/RewardPerk" },
+      "description": "User redeemable rewards catalog."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/PointTransaction" },
+      "description": "Immutable points ledger history for the user."
+    },
+    "/config/{docId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Admin-configured global reward parameters."
+    },
+    "/payouts/{payoutId}": {
+      "schema": { "$ref": "#/entities/PayoutRecord" },
+      "description": "Payout redemption history tracked for Admin review."
+    },
+    "/referral_codes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Invite code lookup documents."
+    },
+    "/super_offer_claims/{claimId}": {
+      "schema": { "$ref": "#/entities/SuperOfferClaim" },
+      "description": "Super Offer Box claims submitted for admin approval with app-open duration tracking."
+    }
+  }
+}
