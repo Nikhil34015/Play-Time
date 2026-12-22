@@ -1690,12 +1690,8 @@ private fun AdminProfileSection(
                     value = "+300 Coins on 1st withdrawal",
                 )
                 ProfileDetailRow(
-                    label = "AdMob Ads",
-                    value = if (com.example.ads.RewardedAdManager.isUsingTestAds) {
-                        "Test Mode (Add IDs in Secrets)"
-                    } else {
-                        "Live (Earning Enabled)"
-                    },
+                    label = "Ads Network",
+                    value = "Active (Custom Banner Unit)",
                 )
             }
         }

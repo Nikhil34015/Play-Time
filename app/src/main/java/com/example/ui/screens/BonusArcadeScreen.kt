@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,12 +77,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.ads.RewardedAdManager
-import com.example.ads.RewardedAdState
-import com.example.ads.findActivity
+import com.example.ads.SponsoredAdDialog
 import com.example.data.PerkVaultRepository
 import com.example.data.WalletProfile
 import com.example.ui.UiState
@@ -93,6 +90,7 @@ import com.example.ui.theme.GoldContainer
 import com.example.ui.theme.GoldSecondary
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.StreakFlameGold
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
@@ -111,6 +109,13 @@ enum class BonusMode {
     SCRATCH,
 }
 
+// 6 x 3 = 18 scratch grid cells; 8 / 18 = 44.4% (right inside 40–50% reveal target)
+private const val SCRATCH_GRID_COLS = 6
+private const val SCRATCH_GRID_ROWS = 3
+private const val SCRATCH_TOTAL_CELLS = SCRATCH_GRID_COLS * SCRATCH_GRID_ROWS
+private const val SCRATCH_REVEAL_CELLS = 8
+private const val AUTO_AD_DELAY_MS = 450L
+
 private data class PendingAdReward(
     val mode: BonusMode,
     val points: Long,
@@ -126,9 +131,7 @@ fun BonusArcadeScreen(
     onClaimScratchCard: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val todayIso = PerkVaultRepository.currentIsoDate()
-    val adState by RewardedAdManager.adState.collectAsStateWithLifecycle()
 
     var pendingSpinPrize by remember { mutableStateOf<Long?>(null) }
     var lastClaimedSpinPrize by remember { mutableStateOf<Long?>(null) }
@@ -140,48 +143,42 @@ fun BonusArcadeScreen(
     var scratchRevealed by remember(scratchCardGeneration) { mutableStateOf(false) }
     var scratchClaimed by remember(scratchCardGeneration) { mutableStateOf(false) }
 
-    var isWaitingForAd by remember { mutableStateOf(false) }
+    var activeSponsoredAd by remember { mutableStateOf<PendingAdReward?>(null) }
     var adErrorMessage by remember { mutableStateOf<String?>(null) }
     var adNoticeMessage by remember { mutableStateOf<String?>(null) }
+    var pendingAutoAd by remember { mutableStateOf<PendingAdReward?>(null) }
+    val currentSelectedMode by rememberUpdatedState(selectedMode)
+    val isWaitingForAd = activeSponsoredAd != null
 
-    LaunchedEffect(Unit) {
-        RewardedAdManager.initializeAndPreload(context)
+    val resetAttemptFor: (BonusMode, String?, String?) -> Unit = { mode, notice, error ->
+        activeSponsoredAd = null
+        pendingAutoAd = null
+        adNoticeMessage = notice
+        adErrorMessage = error
+        when (mode) {
+            BonusMode.SPIN -> {
+                pendingSpinPrize = null
+            }
+            BonusMode.SCRATCH -> {
+                scratchCardGeneration++
+            }
+        }
     }
 
     val launchRewardedAdFor: (PendingAdReward) -> Unit = { request ->
-        val activity = context.findActivity()
-        if (activity == null) {
-            adErrorMessage = "Unable to open ad right now. Please try again."
-        } else {
+        if (activeSponsoredAd == null) {
             adErrorMessage = null
             adNoticeMessage = null
-            isWaitingForAd = true
-            RewardedAdManager.showRewardedAd(
-                activity = activity,
-                onRewardEarnedAndClosed = {
-                    isWaitingForAd = false
-                    adErrorMessage = null
-                    when (request.mode) {
-                        BonusMode.SPIN -> {
-                            pendingSpinPrize = null
-                            lastClaimedSpinPrize = request.points
-                            onClaimDailySpin(request.points)
-                        }
-                        BonusMode.SCRATCH -> {
-                            scratchClaimed = true
-                            onClaimScratchCard(request.points)
-                        }
-                    }
-                },
-                onDismissedWithoutReward = {
-                    isWaitingForAd = false
-                    adNoticeMessage = "Ad closed before finishing. Watch full ad to claim +${request.points} Coins."
-                },
-                onFailed = { message ->
-                    isWaitingForAd = false
-                    adErrorMessage = message
-                },
-            )
+            activeSponsoredAd = request
+        }
+    }
+
+    LaunchedEffect(pendingAutoAd) {
+        val request = pendingAutoAd ?: return@LaunchedEffect
+        delay(AUTO_AD_DELAY_MS)
+        pendingAutoAd = null
+        if (request.mode == currentSelectedMode && activeSponsoredAd == null) {
+            launchRewardedAdFor(request)
         }
     }
 
@@ -229,9 +226,9 @@ fun BonusArcadeScreen(
                                 )
                                 Text(
                                     text = if (selectedMode == BonusMode.SPIN) {
-                                        "20 Daily Spins • Avg 600–700 Coins/day total • Watch ad to claim"
+                                        "20 Daily Spins • Ad opens when wheel stops, coins auto-add"
                                     } else {
-                                        "20 Daily Scratch Cards • Reveal & watch ad to claim"
+                                        "20 Daily Scratch Cards • Ad opens at 44% scratch, coins auto-add"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -300,23 +297,6 @@ fun BonusArcadeScreen(
                         }
                     }
 
-                    if (RewardedAdManager.isUsingTestAds) {
-                        item {
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = "AdMob Test Ads active • Add your real ADMOB_APP_ID & ADMOB_REWARDED_AD_UNIT_ID in AI Studio Secrets to earn live revenue.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                )
-                            }
-                        }
-                    }
-
                     if (adNoticeMessage != null) {
                         item {
                             Surface(
@@ -364,8 +344,10 @@ fun BonusArcadeScreen(
                                     adNoticeMessage = null
                                     adErrorMessage = null
                                     pendingSpinPrize = prize
+                                    pendingAutoAd = PendingAdReward(BonusMode.SPIN, prize)
                                 },
                                 onClaimClick = { prize ->
+                                    pendingAutoAd = null
                                     launchRewardedAdFor(PendingAdReward(BonusMode.SPIN, prize))
                                 },
                             )
@@ -384,11 +366,14 @@ fun BonusArcadeScreen(
                                     adNoticeMessage = null
                                     adErrorMessage = null
                                     scratchRevealed = true
+                                    pendingAutoAd = PendingAdReward(BonusMode.SCRATCH, pendingScratchPrize)
                                 },
                                 onClaimClick = { prize ->
+                                    pendingAutoAd = null
                                     launchRewardedAdFor(PendingAdReward(BonusMode.SCRATCH, prize))
                                 },
                                 onNextCard = {
+                                    pendingAutoAd = null
                                     adNoticeMessage = null
                                     adErrorMessage = null
                                     scratchCardGeneration++
@@ -403,50 +388,35 @@ fun BonusArcadeScreen(
         }
     }
 
-    if (isWaitingForAd && adState is RewardedAdState.Loading) {
-        Dialog(
-            onDismissRequest = {
-                RewardedAdManager.clearPendingCallbacks()
-                isWaitingForAd = false
-            },
-        ) {
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    Text(
-                        text = "Loading Rewarded Ad…",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "Finish and close the ad to auto-add coins to your wallet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                    FilledTonalButton(
-                        onClick = {
-                            RewardedAdManager.clearPendingCallbacks()
-                            isWaitingForAd = false
-                        },
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("cancel_ad_loading_button"),
-                    ) {
-                        Text("Cancel")
+    val adRequest = activeSponsoredAd
+    if (adRequest != null) {
+        SponsoredAdDialog(
+            title = if (adRequest.mode == BonusMode.SPIN) "Spin Reward Ad" else "Scratch Card Ad",
+            rewardLabel = "+${adRequest.points} Coins",
+            onCompleted = {
+                activeSponsoredAd = null
+                adErrorMessage = null
+                when (adRequest.mode) {
+                    BonusMode.SPIN -> {
+                        pendingSpinPrize = null
+                        lastClaimedSpinPrize = adRequest.points
+                        onClaimDailySpin(adRequest.points)
+                    }
+                    BonusMode.SCRATCH -> {
+                        scratchClaimed = true
+                        onClaimScratchCard(adRequest.points)
                     }
                 }
-            }
-        }
+            },
+            onDismissedEarly = {
+                val action = if (adRequest.mode == BonusMode.SPIN) "spin" else "scratch"
+                resetAttemptFor(
+                    adRequest.mode,
+                    "Ad closed early. Please $action again to earn coins.",
+                    null,
+                )
+            },
+        )
     }
 }
 
@@ -769,7 +739,7 @@ private fun DailySpinWheelCard(
                             color = EmeraldPrimaryDark,
                         )
                         Text(
-                            text = "Tap Claim below & close the ad to auto-add to wallet.",
+                            text = "Ad opens automatically — watch full ad to add coins to wallet.",
                             style = MaterialTheme.typography.labelSmall,
                             color = GoldSecondary,
                             textAlign = TextAlign.Center,
@@ -1060,8 +1030,8 @@ private fun DailyScratchCardSection(
                         Text(
                             text = when {
                                 claimedThisCard -> "Added to your Play Time wallet!"
-                                isRevealed -> "Tap Claim below & close ad to add to wallet"
-                                else -> "Keep scratching to reveal"
+                                isRevealed -> "Ad opens automatically — coins auto-add after ad"
+                                else -> "Scratch 44% to start ad automatically"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = GoldSecondary,
@@ -1080,12 +1050,12 @@ private fun DailyScratchCardSection(
                                     if (claimedThisCard || isRevealed) return@pointerInput
                                     fun registerPoint(offset: Offset) {
                                         scratchPoints.add(offset)
-                                        val col = ((offset.x / size.width.coerceAtLeast(1)) * 6).toInt().coerceIn(0, 5)
-                                        val row = ((offset.y / size.height.coerceAtLeast(1)) * 3).toInt().coerceIn(0, 2)
-                                        val cell = row * 6 + col
+                                        val col = ((offset.x / size.width.coerceAtLeast(1)) * SCRATCH_GRID_COLS).toInt().coerceIn(0, SCRATCH_GRID_COLS - 1)
+                                        val row = ((offset.y / size.height.coerceAtLeast(1)) * SCRATCH_GRID_ROWS).toInt().coerceIn(0, SCRATCH_GRID_ROWS - 1)
+                                        val cell = row * SCRATCH_GRID_COLS + col
                                         if (cell !in hitCells) {
                                             hitCells.add(cell)
-                                            if (hitCells.size >= 7) {
+                                            if (hitCells.size >= SCRATCH_REVEAL_CELLS) {
                                                 triggerReveal()
                                             }
                                         }
@@ -1103,12 +1073,12 @@ private fun DailyScratchCardSection(
                                     if (claimedThisCard || isRevealed) return@pointerInput
                                     detectTapGestures { offset ->
                                         scratchPoints.add(offset)
-                                        val col = ((offset.x / size.width.coerceAtLeast(1)) * 6).toInt().coerceIn(0, 5)
-                                        val row = ((offset.y / size.height.coerceAtLeast(1)) * 3).toInt().coerceIn(0, 2)
-                                        val cell = row * 6 + col
+                                        val col = ((offset.x / size.width.coerceAtLeast(1)) * SCRATCH_GRID_COLS).toInt().coerceIn(0, SCRATCH_GRID_COLS - 1)
+                                        val row = ((offset.y / size.height.coerceAtLeast(1)) * SCRATCH_GRID_ROWS).toInt().coerceIn(0, SCRATCH_GRID_ROWS - 1)
+                                        val cell = row * SCRATCH_GRID_COLS + col
                                         if (cell !in hitCells) {
                                             hitCells.add(cell)
-                                            if (hitCells.size >= 7) {
+                                            if (hitCells.size >= SCRATCH_REVEAL_CELLS) {
                                                 triggerReveal()
                                             }
                                         }
@@ -1262,25 +1232,56 @@ private fun DailyScratchCardSection(
                         }
                     }
                     else -> {
-                        FilledTonalButton(
-                            onClick = triggerReveal,
-                            enabled = !isBusy && remainingToday > 0,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("quick_scratch_button"),
-                            shape = MaterialTheme.shapes.medium,
+                        val scratchPercent = ((hitCells.size * 100) / SCRATCH_TOTAL_CELLS).coerceIn(0, 100)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.TouchApp,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Scratched: $scratchPercent%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = "Ad starts automatically at 44%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { (hitCells.size.toFloat() / SCRATCH_REVEAL_CELLS.toFloat()).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(CircleShape),
+                                color = GoldSecondary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.scratch_quick_reveal),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
+                            FilledTonalButton(
+                                onClick = triggerReveal,
+                                enabled = !isBusy && remainingToday > 0,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("quick_scratch_button"),
+                                shape = MaterialTheme.shapes.medium,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.TouchApp,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.scratch_quick_reveal),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
                         }
                     }
                 }

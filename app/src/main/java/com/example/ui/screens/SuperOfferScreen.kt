@@ -74,11 +74,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.ads.RewardedAdManager
-import com.example.ads.RewardedAdState
-import com.example.ads.findActivity
+import com.example.ads.SponsoredAdDialog
 import com.example.data.SuperOfferClaim
 import com.example.data.SuperOfferStatus
 import com.example.data.WalletProfile
@@ -157,14 +154,11 @@ fun SuperOfferScreen(
 ) {
     BackHandler { onBack() }
 
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val adState by RewardedAdManager.adState.collectAsStateWithLifecycle()
-
-    var isWaitingForAd by remember { mutableStateOf(false) }
+    var activeSponsoredAd by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
     var adErrorMessage by remember { mutableStateOf<String?>(null) }
     var adNoticeMessage by remember { mutableStateOf<String?>(null) }
     var deleteClaimTarget by remember { mutableStateOf<SuperOfferClaim?>(null) }
+    val isWaitingForAd = activeSponsoredAd != null
 
     // Maths quiz state
     var questionSeed by remember { mutableIntStateOf(0) }
@@ -173,104 +167,13 @@ fun SuperOfferScreen(
     var answerCorrect by remember(questionSeed) { mutableStateOf(false) }
     var wrongFeedback by remember(questionSeed) { mutableStateOf(false) }
 
-    // 3-step Super Offer unlock & honest duration tracking state
-    var showConditionsCard by remember { mutableStateOf(false) }
-    var step1AdDone by remember { mutableStateOf(false) }
-    var step2InstallConfirmed by remember { mutableStateOf(false) }
-    var step3StartElapsedMs by remember { mutableStateOf<Long?>(null) }
-    var step3EndElapsedMs by remember { mutableStateOf<Long?>(null) }
-    var awayAppAccumulatedMs by remember { mutableLongStateOf(0L) }
-    var backgroundStartedElapsedMs by remember { mutableStateOf<Long?>(null) }
-    var step3RemainingSeconds by remember { mutableIntStateOf(WalletProfile.SUPER_OFFER_WAIT_SECONDS) }
-    var step3Completed by remember { mutableStateOf(false) }
-    var autoSubmitTriggered by remember { mutableStateOf(false) }
-    var lastObservedClaimCount by remember { mutableIntStateOf(-1) }
-
     val claimsList = (userSuperOffersState as? UiState.Success)?.data.orEmpty()
 
-    LaunchedEffect(Unit) {
-        RewardedAdManager.initializeAndPreload(context)
-    }
-
-    // Track honest away-from-app duration while Step 3 timer is active (detects switching to installed app)
-    DisposableEffect(lifecycleOwner, step3StartElapsedMs, step3Completed) {
-        val observer = LifecycleEventObserver { _, event ->
-            val timerActive = step3StartElapsedMs != null && !step3Completed
-            if (!timerActive) return@LifecycleEventObserver
-            when (event) {
-                Lifecycle.Event.ON_STOP -> {
-                    if (backgroundStartedElapsedMs == null) {
-                        backgroundStartedElapsedMs = SystemClock.elapsedRealtime()
-                    }
-                }
-                Lifecycle.Event.ON_START -> {
-                    val bgStart = backgroundStartedElapsedMs
-                    if (bgStart != null) {
-                        awayAppAccumulatedMs += (SystemClock.elapsedRealtime() - bgStart).coerceAtLeast(0L)
-                        backgroundStartedElapsedMs = null
-                    }
-                }
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val buildDurations: () -> Triple<Long, Long, Long> = {
-        val now = SystemClock.elapsedRealtime()
-        val elapsedSec = step3StartElapsedMs?.let { ((now - it).coerceAtLeast(0L)) / 1000L } ?: 0L
-        val activeAwayMs = backgroundStartedElapsedMs?.let { (now - it).coerceAtLeast(0L) } ?: 0L
-        val awaySec = (awayAppAccumulatedMs + activeAwayMs) / 1000L
-        val sessionSec = sessionOpenSecondsProvider()
-        Triple(elapsedSec, awaySec, sessionSec)
-    }
-
-    // Track real elapsed time for the 2-minute condition so app switches count accurately
-    LaunchedEffect(step3EndElapsedMs, step3Completed) {
-        val endMs = step3EndElapsedMs ?: return@LaunchedEffect
-        if (step3Completed) return@LaunchedEffect
-        while (true) {
-            val leftMs = endMs - SystemClock.elapsedRealtime()
-            val leftSec = ((leftMs + 999L) / 1000L).toInt().coerceAtLeast(0)
-            step3RemainingSeconds = leftSec
-            if (leftSec <= 0) {
-                step3Completed = true
-                if (!autoSubmitTriggered) {
-                    autoSubmitTriggered = true
-                    val (elapsedSec, awaySec, sessionSec) = buildDurations()
-                    onSubmitSuperOfferClaim(elapsedSec, awaySec, sessionSec)
-                }
-                break
-            }
-            delay(500L)
-        }
-    }
-
-    val runRewardedAd: (onEarnedAndClosed: () -> Unit, label: String) -> Unit = { onDone, label ->
-        val activity = context.findActivity()
-        if (activity == null) {
-            adErrorMessage = "Unable to open ad right now. Please try again."
-        } else {
+    val runSponsoredAd: (title: String, rewardLabel: String, onDone: () -> Unit) -> Unit = { title, rewardLabel, onDone ->
+        if (activeSponsoredAd == null) {
             adErrorMessage = null
             adNoticeMessage = null
-            isWaitingForAd = true
-            RewardedAdManager.showRewardedAd(
-                activity = activity,
-                onRewardEarnedAndClosed = {
-                    isWaitingForAd = false
-                    adNoticeMessage = "$label verified!"
-                    onDone()
-                },
-                onDismissedWithoutReward = {
-                    isWaitingForAd = false
-                    adErrorMessage = "Please watch the complete ad and close it to continue."
-                },
-                onFailed = { message ->
-                    isWaitingForAd = false
-                    adErrorMessage = message
-                },
-            )
+            activeSponsoredAd = Triple(title, rewardLabel, onDone)
         }
     }
 
@@ -299,23 +202,6 @@ fun SuperOfferScreen(
                 val hasEnoughGems = greenGems >= WalletProfile.SUPER_OFFER_GEMS_REQUIRED
                 val gemProgress = (greenGems.toFloat() / WalletProfile.SUPER_OFFER_GEMS_REQUIRED.toFloat()).coerceIn(0f, 1f)
                 val controlsBlocked = isBusy || isWaitingForAd || wallet.isRestricted()
-
-                // Reset 3-step checklist once a new Super Offer claim is recorded in Firestore
-                LaunchedEffect(claimsList.size) {
-                    if (lastObservedClaimCount >= 0 && claimsList.size > lastObservedClaimCount) {
-                        step1AdDone = false
-                        step2InstallConfirmed = false
-                        step3StartElapsedMs = null
-                        step3EndElapsedMs = null
-                        awayAppAccumulatedMs = 0L
-                        backgroundStartedElapsedMs = null
-                        step3RemainingSeconds = WalletProfile.SUPER_OFFER_WAIT_SECONDS
-                        step3Completed = false
-                        autoSubmitTriggered = false
-                        showConditionsCard = false
-                    }
-                    lastObservedClaimCount = claimsList.size
-                }
 
                 LazyColumn(
                     modifier = Modifier
@@ -519,8 +405,18 @@ fun SuperOfferScreen(
                                     )
 
                                     Button(
-                                        onClick = { showConditionsCard = true },
-                                        enabled = !isMaxedOut && !wallet.isRestricted(),
+                                        onClick = {
+                                            if (hasEnoughGems && !isMaxedOut && !controlsBlocked) {
+                                                runSponsoredAd(
+                                                    "Super Offer Box Ad",
+                                                    "+300 Coins",
+                                                ) {
+                                                    onSubmitSuperOfferClaim(0L, 0L, sessionOpenSecondsProvider())
+                                                    adNoticeMessage = "Ad completed! Super Offer request (+300 Coins) submitted for Admin approval."
+                                                }
+                                            }
+                                        },
+                                        enabled = hasEnoughGems && !isMaxedOut && !controlsBlocked,
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = if (hasEnoughGems) GoldSecondary else Color.White.copy(alpha = 0.18f),
                                             contentColor = if (hasEnoughGems) Color(0xFF1F1600) else Color.White,
@@ -532,7 +428,7 @@ fun SuperOfferScreen(
                                             .testTag("super_offer_open_box_button"),
                                     ) {
                                         Icon(
-                                            imageVector = if (hasEnoughGems && !isMaxedOut) Icons.Rounded.Verified else Icons.Rounded.Lock,
+                                            imageVector = if (hasEnoughGems && !isMaxedOut) Icons.Rounded.PlayCircle else Icons.Rounded.Lock,
                                             contentDescription = null,
                                             modifier = Modifier.size(20.dp),
                                         )
@@ -540,8 +436,8 @@ fun SuperOfferScreen(
                                         Text(
                                             text = when {
                                                 isMaxedOut -> "Limit Reached (50/50)"
-                                                hasEnoughGems -> "Open Box & See 3 Conditions (+300)"
-                                                else -> "View Box Conditions (Need 25 Gems)"
+                                                hasEnoughGems -> "Open Box • Watch 1 Ad (+300 Coins)"
+                                                else -> "Collect 25 Gems → 1 Ad → +300 Coins"
                                             },
                                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                         )
@@ -594,46 +490,6 @@ fun SuperOfferScreen(
                         }
                     }
 
-                    // 3-Step Unlock Conditions Card (always shown once ready or tapped!)
-                    if ((hasEnoughGems || showConditionsCard) && !isMaxedOut) {
-                        item {
-                            SuperOfferConditionsCard(
-                                hasEnoughGems = hasEnoughGems,
-                                greenGems = greenGems,
-                                step1AdDone = step1AdDone,
-                                step2InstallConfirmed = step2InstallConfirmed,
-                                step3Running = step3EndElapsedMs != null && !step3Completed,
-                                step3RemainingSeconds = step3RemainingSeconds,
-                                step3Completed = step3Completed,
-                                isBusy = controlsBlocked,
-                                adState = adState,
-                                onStartStep1Ad = {
-                                    runRewardedAd(
-                                        { step1AdDone = true },
-                                        "Step 1 Ad",
-                                    )
-                                },
-                                onConfirmStep2Install = {
-                                    step2InstallConfirmed = true
-                                },
-                                onStartStep3Timer = {
-                                    if (step3EndElapsedMs == null) {
-                                        val now = SystemClock.elapsedRealtime()
-                                        step3StartElapsedMs = now
-                                        awayAppAccumulatedMs = 0L
-                                        backgroundStartedElapsedMs = null
-                                        step3RemainingSeconds = WalletProfile.SUPER_OFFER_WAIT_SECONDS
-                                        step3EndElapsedMs = now + WalletProfile.SUPER_OFFER_WAIT_SECONDS * 1000L
-                                    }
-                                },
-                                onRetryClaim = {
-                                    val (elapsedSec, awaySec, sessionSec) = buildDurations()
-                                    onSubmitSuperOfferClaim(elapsedSec, awaySec, sessionSec)
-                                },
-                            )
-                        }
-                    }
-
                     // Maths Mini-Game Card (3 Games = 1 Green Gem)
                     if (!isMaxedOut) {
                         item {
@@ -658,22 +514,24 @@ fun SuperOfferScreen(
                                     questionSeed += 1
                                 },
                                 onWatchAdCompleteGame = {
-                                    runRewardedAd(
-                                        {
-                                            onCompleteMathsGame()
-                                            questionSeed += 1
-                                        },
+                                    runSponsoredAd(
                                         "Maths Game Ad",
-                                    )
+                                        "Game ${gamesDone + 1}/3",
+                                    ) {
+                                        onCompleteMathsGame()
+                                        questionSeed += 1
+                                        adNoticeMessage = "Maths Game ${gamesDone + 1}/3 completed!"
+                                    }
                                 },
                                 onClaimGemWatchAd = {
-                                    runRewardedAd(
-                                        {
-                                            onClaimGreenGem()
-                                            questionSeed += 1
-                                        },
+                                    runSponsoredAd(
                                         "Green Gem Claim Ad",
-                                    )
+                                        "+1 Green Gem",
+                                    ) {
+                                        onClaimGreenGem()
+                                        questionSeed += 1
+                                        adNoticeMessage = "+1 Green Gem claimed!"
+                                    }
                                 },
                             )
                         }
@@ -728,6 +586,23 @@ fun SuperOfferScreen(
                         .height(48.dp)
                         .testTag("super_offer_delete_confirm"),
                 ) { Text("Delete") }
+            },
+        )
+    }
+
+    val currentAd = activeSponsoredAd
+    if (currentAd != null) {
+        SponsoredAdDialog(
+            title = currentAd.first,
+            rewardLabel = currentAd.second,
+            onCompleted = {
+                val callback = currentAd.third
+                activeSponsoredAd = null
+                callback()
+            },
+            onDismissedEarly = {
+                activeSponsoredAd = null
+                adErrorMessage = "Ad closed early. Please watch the full ad to continue."
             },
         )
     }
@@ -865,191 +740,6 @@ private fun UserSuperOfferClaimCard(
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(start = 4.dp),
                         )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SuperOfferConditionsCard(
-    hasEnoughGems: Boolean,
-    greenGems: Int,
-    step1AdDone: Boolean,
-    step2InstallConfirmed: Boolean,
-    step3Running: Boolean,
-    step3RemainingSeconds: Int,
-    step3Completed: Boolean,
-    isBusy: Boolean,
-    adState: RewardedAdState,
-    onStartStep1Ad: () -> Unit,
-    onConfirmStep2Install: () -> Unit,
-    onStartStep3Timer: () -> Unit,
-    onRetryClaim: () -> Unit,
-) {
-    val minutes = step3RemainingSeconds / 60
-    val seconds = step3RemainingSeconds % 60
-    val formattedTimer = String.format("%02d:%02d", minutes, seconds)
-
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.5.dp, GoldSecondary.copy(alpha = 0.65f)),
-        tonalElevation = 3.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("super_offer_conditions_card"),
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = "3 Steps to Unlock +300 Coins",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            if (!hasEnoughGems) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "You have $greenGems/25 Green Gems. Collect ${WalletProfile.SUPER_OFFER_GEMS_REQUIRED - greenGems} more gems below to unlock these 3 steps.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(10.dp),
-                    )
-                }
-            }
-
-            // Step 1: Click Watch Ad
-            ConditionStepRow(
-                stepNumber = 1,
-                title = "Click Watch Ad",
-                subtitle = if (adState is RewardedAdState.Loading) "Loading rewarded ad…" else "Watch the full rewarded video ad and close it.",
-                done = step1AdDone,
-                icon = Icons.Rounded.PlayCircle,
-            ) {
-                Button(
-                    onClick = onStartStep1Ad,
-                    enabled = hasEnoughGems && !step1AdDone && !isBusy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("super_offer_step1_watch_ad"),
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    if (isBusy && !step1AdDone && hasEnoughGems) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp,
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    Text(if (step1AdDone) "Step 1 Completed" else "Watch Ad")
-                }
-            }
-
-            // Step 2: Install the app in ad
-            ConditionStepRow(
-                stepNumber = 2,
-                title = "Install the app in ad",
-                subtitle = "After viewing the featured app in the ad, tap confirm below. (Android does not auto-detect installs.)",
-                done = step2InstallConfirmed,
-                icon = Icons.Rounded.Download,
-            ) {
-                FilledTonalButton(
-                    onClick = onConfirmStep2Install,
-                    enabled = hasEnoughGems && step1AdDone && !step2InstallConfirmed && !isBusy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("super_offer_step2_install_confirm"),
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    Text(if (step2InstallConfirmed) "Step 2 Confirmed" else "Confirm App Installed")
-                }
-            }
-
-            // Step 3: Open for 2 min
-            ConditionStepRow(
-                stepNumber = 3,
-                title = "Open for 2 min",
-                subtitle = when {
-                    step3Completed -> "2 minutes complete! Submitted for Admin approval (+300 Coins after review)."
-                    step3Running -> "Open the installed app & return — timer sends request to Admin at 00:00."
-                    else -> "Start the 2-minute timer. Admin reviews your app-open time and approves +300 Coins."
-                },
-                done = step3Completed,
-                icon = Icons.Rounded.Timer,
-            ) {
-                when {
-                    step3Completed -> {
-                        OutlinedButton(
-                            onClick = onRetryClaim,
-                            enabled = !isBusy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("super_offer_step3_retry_claim"),
-                            shape = MaterialTheme.shapes.medium,
-                        ) {
-                            Text("Send Request for Admin Approval")
-                        }
-                    }
-                    step3Running -> {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = GoldContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 12.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Timer,
-                                    contentDescription = null,
-                                    tint = Color(0xFF7A5900),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Sending to Admin in $formattedTimer",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = Color(0xFF7A5900),
-                                    modifier = Modifier.testTag("super_offer_timer_text"),
-                                )
-                            }
-                        }
-                    }
-                    else -> {
-                        Button(
-                            onClick = onStartStep3Timer,
-                            enabled = hasEnoughGems && step1AdDone && step2InstallConfirmed && !isBusy,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = EmeraldPrimary,
-                                contentColor = Color.White,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("super_offer_step3_start_timer"),
-                            shape = MaterialTheme.shapes.medium,
-                        ) {
-                            Text("Start 2-Min Timer (Admin Approval)")
-                        }
                     }
                 }
             }

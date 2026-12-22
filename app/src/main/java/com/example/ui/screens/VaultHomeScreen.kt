@@ -51,6 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ads.BannerAdSlot
 import com.example.data.PerkVaultRepository
 import com.example.data.RewardPerk
 import com.example.data.RewardQuest
@@ -213,6 +214,10 @@ fun VaultHomeScreen(
                             isBusy = isBusy || wallet.isRestricted(),
                             onClaimCheckIn = onClaimCheckIn,
                         )
+                    }
+
+                    item {
+                        BannerAdSlot(tag = "banner_ad_daily_checkin")
                     }
 
                     item {
